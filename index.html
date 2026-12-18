@@ -3,68 +3,54 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Neon Diamond Art Bouquet</title>
+  <title>Diamond Art Bouquet</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      width: 100%;
-      height: 100%;
-      background: #000;
-      color: #fff;
+      width: 100%; height: 100%;
+      background: #000; color: #fff;
       font-family: system-ui, -apple-system, sans-serif;
-      overflow: hidden;
-      touch-action: none;
+      overflow: hidden; touch-action: none;
     }
     canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
     canvas:active { cursor: grabbing; }
-    #err {
-      position: fixed; top: 10px; left: 10px; right: 10px;
-      color: #ff8aa8; font-size: 12px; z-index: 20; pointer-events: none;
-    }
     .hud {
-      position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
+      position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%);
       display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
-      gap: 6px; padding: 8px 10px; border-radius: 12px;
-      background: rgba(14, 12, 18, 0.9);
-      border: 1px solid rgba(255, 160, 205, 0.28);
-      max-width: 96vw; font-size: 12px; z-index: 10;
+      gap: 6px; padding: 6px 10px; border-radius: 12px;
+      background: rgba(14, 12, 18, 0.85);
+      border: 1px solid rgba(255, 175, 210, 0.25);
+      max-width: 96vw; font-size: 11px; z-index: 10;
     }
     button {
       background: rgba(255, 255, 255, 0.12); color: #fff;
       border: 1px solid rgba(255, 255, 255, 0.22);
-      border-radius: 7px; padding: 5px 9px; font-size: 12px; cursor: pointer;
+      border-radius: 6px; padding: 4px 8px; font-size: 11px; cursor: pointer;
     }
     label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-    input[type="range"] { width: 68px; accent-color: #ff5ca8; }
+    input[type="range"] { width: 62px; accent-color: #ff5ca8; }
   </style>
 </head>
 <body>
-  <div id="err"></div>
   <canvas id="c"></canvas>
   <div class="hud">
     <button id="replay">Replay</button>
     <button id="pause">Pause</button>
     <button id="mode">Lilies &amp; Roses</button>
-    <label>Glow <input id="glow" type="range" min="0" max="100" value="80" /></label>
     <button id="zOut">−</button>
-    <label>Zoom <input id="zRange" type="range" min="50" max="250" value="105" /><span id="zVal">1.1×</span></label>
+    <label>Zoom <input id="zRange" type="range" min="60" max="240" value="105" /><span id="zVal">1.1×</span></label>
     <button id="zIn">+</button>
     <button id="reset">Reset</button>
   </div>
 
   <script>
-    window.addEventListener("error", (e) => {
-      document.getElementById("err").textContent = "Error: " + e.message;
-    });
-
     const canvas = document.getElementById("c");
     const ctx = canvas.getContext("2d");
 
     let mode = "lilies";
-    let glow = 0.8;
     let zoom = 1.05;
-    let yaw = -0.15;
-    let pitch = -0.15;
+    let yaw = -0.10;
+    let pitch = -0.12;
     let paused = false;
     let startTime = performance.now();
     let pts = [];
@@ -109,126 +95,354 @@
       ];
     }
 
-    function add(x, y, z, r, g, b, order, gl) {
-      pts.push({ x, y, z, r: r | 0, g: g | 0, b: b | 0, o: order, gl: gl || 0 });
+    function add(x, y, z, r, g, b, order, size = 1, glow = 0) {
+      pts.push({
+        x, y, z,
+        r: Math.max(0, Math.min(255, r | 0)),
+        g: Math.max(0, Math.min(255, g | 0)),
+        b: Math.max(0, Math.min(255, b | 0)),
+        o: order, s: size, gl: glow
+      });
+    }
+
+    function buildLily(c, fr, rot, scale, rand) {
+      for (let k = 0; k < 6; k++) {
+        const az = rot + (k / 6) * Math.PI * 2 + (k % 2 ? 0.08 : 0);
+        const ca = Math.cos(az), sa = Math.sin(az);
+        const lift = k % 2 ? 0.06 : 0.0;
+
+        for (let iu = 0; iu < 28; iu++) {
+          const u = iu / 27;
+          const width = Math.sin(u * Math.PI) * (0.26 - 0.04 * u) * (1 - 0.35 * Math.pow(u, 4));
+          for (let iv = -8; iv <= 8; iv++) {
+            const v = iv / 8;
+            const lx = u * 0.72 * scale;
+            const ly = (lift + 0.14 * u + 0.07 * v * v - 0.22 * Math.pow(u, 2.8)) * scale;
+            const lz = v * width * scale;
+            const wp = wPos(c, fr, lx * ca + lz * sa, ly, -lx * sa + lz * ca);
+
+            const edge = Math.abs(v);
+            const isOutline = edge > 0.92 || u > 0.96;
+            const throat = ss(0.0, 0.30, u);
+            const rib = Math.exp(-v * v * 10);
+            const speck = !isOutline && rand() > 0.86 && u > 0.18 && u < 0.68 && edge < 0.62;
+
+            let r, g, b;
+            if (isOutline) {
+              r = 128; g = 48; b = 78;
+            } else {
+              r = 228 * (1 - throat) + 235 * throat;
+              g = 236 * (1 - throat) + 78 * throat;
+              b = 198 * (1 - throat) + 148 * throat;
+
+              const blush = ss(0.55, 0.92, edge) * 0.72 + ss(0.75, 0.96, u) * 0.55;
+              r = r * (1 - blush) + 255 * blush;
+              g = g * (1 - blush) + 215 * blush;
+              b = b * (1 - blush) + 232 * blush;
+
+              r = r * (1 - 0.25 * rib) + 255 * 0.25 * rib;
+              g = g * (1 - 0.25 * rib) + 230 * 0.25 * rib;
+              b = b * (1 - 0.25 * rib) + 240 * 0.25 * rib;
+
+              if (speck) { r = 155; g = 28; b = 72; }
+            }
+            add(wp[0], wp[1], wp[2], r, g, b, (wp[1] + 1.55) / 3.2 + (rand() - 0.5) * 0.03, 1.15, speck ? 0 : 0.12);
+          }
+        }
+      }
+
+      for (let k = 0; k < 6; k++) {
+        const az = rot + (k / 6) * Math.PI * 2 + 0.26;
+        for (let t = 0; t <= 11; t++) {
+          const s = t / 11;
+          const wp = wPos(c, fr, Math.cos(az) * 0.22 * s * scale, (0.08 + 0.28 * s) * scale, Math.sin(az) * 0.22 * s * scale);
+          const tip = s > 0.76;
+          add(wp[0], wp[1], wp[2], tip ? 225 : 210, tip ? 108 : 236, tip ? 24 : 138, (wp[1] + 1.55) / 3.2, tip ? 1.45 : 0.95, tip ? 0.45 : 0.25);
+        }
+      }
+    }
+
+    function buildRose(c, fr, scale, tone, rand) {
+      const petals = 19;
+      for (let k = 0; k < petals; k++) {
+        const q = k / (petals - 1);
+        const ang = k * 2.39996;
+        const reach = (0.08 + 0.34 * q) * scale;
+        const span = (1.2 - 0.35 * q);
+        for (let iu = 0; iu < 10; iu++) {
+          const u = iu / 9;
+          for (let iv = -5; iv <= 5; iv++) {
+            const v = iv / 5;
+            const rd = reach * (0.55 + 0.45 * u);
+            const lx = rd * Math.cos(ang + v * span * 0.55);
+            const lz = rd * Math.sin(ang + v * span * 0.55);
+            const ly = (0.20 * (1 - q) + 0.11 * u - 0.05 * v * v) * scale;
+            const wp = wPos(c, fr, lx, ly, lz);
+            const isRim = u > 0.9;
+            const sh = 0.42 + 0.58 * u * (0.6 + 0.4 * q);
+            let r, g, b;
+            if (tone === "red") {
+              r = isRim ? 255 : 218 * sh;
+              g = isRim ? 115 : 24 * sh;
+              b = isRim ? 132 : 48 * sh;
+            } else if (tone === "peach") {
+              r = isRim ? 248 : 218 * sh;
+              g = isRim ? 210 : 162 * sh;
+              b = isRim ? 196 : 144 * sh;
+            } else {
+              r = isRim ? 252 : 226 * sh;
+              g = isRim ? 198 : 118 * sh;
+              b = isRim ? 214 : 146 * sh;
+            }
+            add(wp[0], wp[1], wp[2], r, g, b, (wp[1] + 1.55) / 3.2 + (rand() - 0.5) * 0.03, 1.18, isRim ? 0.15 : 0);
+          }
+        }
+      }
     }
 
     function build() {
       pts = [];
       const rand = rng(mode === "lilies" ? 77 : 99);
 
-      // Ruffled pink wrapping paper cone
-      for (let iv = 0; iv < 30; iv++) {
-        const v = iv / 29;
-        const y = -1.48 + v * 1.32;
-        const rad = 0.16 + v * 1.02;
-        for (let iu = 0; iu < 58; iu++) {
-          const th = (iu / 58) * Math.PI * 2;
-          const ruff = 1 + 0.05 * Math.sin(th * 6 + v * 3);
+      // 1. Ultra-dense dusty-pink paper cone wrap (no vertical stripes!)
+      const vSteps = 76, uSteps = 176;
+      for (let iv = 0; iv < vSteps; iv++) {
+        const v = iv / (vSteps - 1);
+        const y = -1.46 + v * 1.32;
+        const rad = 0.15 + v * 0.98;
+        for (let iu = 0; iu < uSteps; iu++) {
+          const th = (iu / uSteps) * Math.PI * 2;
+          const ruff = 1 + 0.045 * Math.sin(th * 6 + v * 2.5);
           const x = rad * ruff * Math.cos(th);
           const z = rad * ruff * Math.sin(th);
-          const light = Math.max(0.24, 0.55 * Math.cos(th) + 0.25 + 0.35 * Math.sin(th));
-          const rim = ss(0.88, 1, v) * 0.8;
-          const m = Math.min(1, 0.45 * ss(0.5, 0.96, light) + rim);
-          add(x, y, z, (0.72 * (1 - m) + m) * 255, (0.50 * (1 - m) + 0.86 * m) * 255, (0.58 * (1 - m) + 0.90 * m) * 255, (y + 1.6) / 3.5 + (rand() - 0.5) * 0.04, rim > 0.3 ? 0.35 : 0);
+          const light = Math.max(0.28, 0.55 * Math.cos(th) + 0.25 + 0.35 * Math.sin(th));
+          const rim = ss(0.92, 1.0, v) * 0.72;
+          const m = Math.min(1, 0.42 * ss(0.45, 0.95, light) + rim);
+          const checker = ((iv + iu) % 2 === 0) ? 1.0 : 0.93;
+          add(
+            x, y, z,
+            (0.68 * (1 - m) + m) * 255 * checker,
+            (0.46 * (1 - m) + 0.85 * m) * 255 * checker,
+            (0.54 * (1 - m) + 0.89 * m) * 255 * checker,
+            (y + 1.55) / 3.2, 1.25, 0
+          );
         }
       }
 
-      // Satin ribbon & tails
-      for (let iu = 0; iu < 70; iu++) {
-        const th = (iu / 70) * Math.PI * 2;
+      // 2. Satin ribbon band & tails
+      for (let iu = 0; iu < 150; iu++) {
+        const th = (iu / 150) * Math.PI * 2;
         const sh = 0.72 + 0.28 * Math.cos(th - 0.5);
-        for (let k = -2; k <= 2; k++) {
-          add(0.45 * Math.cos(th), -0.94 + k * 0.036, 0.45 * Math.sin(th), 248 * sh, 222 * sh, 234 * sh, 0.15 + rand() * 0.02, 0.15);
+        for (let k = -4; k <= 4; k++) {
+          add(0.44 * Math.cos(th), -0.94 + k * 0.02, 0.44 * Math.sin(th), 248 * sh, 222 * sh, 234 * sh, 0.16, 1.2, 0.08);
         }
       }
-      for (let t = 0; t < 24; t++) {
-        const s = t / 23;
-        add(0.24 + s * 0.22, -0.96 - s * 0.48, 0.28 + Math.sin(s * 5) * 0.06, 248, 224, 236, 0.16 + s * 0.08, 0.12);
-        add(-0.14 - s * 0.18, -0.96 - s * 0.38, 0.32, 232, 204, 218, 0.16 + s * 0.08, 0.1);
+      for (let t = 0; t < 44; t++) {
+        const s = t / 43;
+        for (let w = -2; w <= 2; w++) {
+          add(0.22 + s * 0.22 + w * 0.015, -0.96 - s * 0.48, 0.28 + Math.sin(s * 5) * 0.05, 246, 220, 232, 0.18 + s * 0.06, 1.15, 0.08);
+          add(-0.14 - s * 0.18 + w * 0.015, -0.96 - s * 0.38, 0.32, 230, 202, 216, 0.18 + s * 0.06, 1.15, 0.06);
+        }
       }
 
-      // Filler foliage
-      for (let i = 0; i < 30; i++) {
-        const phi = Math.acos(1 - (i + 0.5) / 30 * 0.62);
+      // 3. Dark green foliage tucking between blooms
+      for (let i = 0; i < 42; i++) {
+        const phi = Math.acos(1 - (i + 0.5) / 42 * 0.58);
         const th = i * 2.39996;
-        const rb = 0.76 + rand() * 0.24;
+        const rb = 0.76 + rand() * 0.18;
         const cx = rb * Math.sin(phi) * Math.cos(th);
-        const cy = -0.08 + rb * Math.cos(phi) * 0.78;
+        const cy = -0.06 + rb * Math.cos(phi) * 0.74;
         const cz = rb * Math.sin(phi) * Math.sin(th);
         const fr = frame(cx, cy + 0.2, cz);
-        for (let u = 0; u < 5; u++) {
-          const su = u / 4;
-          const lw = Math.sin(su * Math.PI) * 0.14;
-          for (let v = -1; v <= 1; v++) {
-            const p = wPos([cx, cy, cz], fr, su * 0.32, 0.03 * su * su, v * lw);
-            add(p[0], p[1], p[2], 32 + su * 28, 130 + su * 60, 62 + su * 20, (p[1] + 1.6) / 3.5, 0.22);
+        for (let u = 0; u < 8; u++) {
+          const su = u / 7;
+          const lw = Math.sin(su * Math.PI) * 0.13;
+          for (let v = -3; v <= 3; v++) {
+            const p = wPos([cx, cy, cz], fr, su * 0.26, 0.02 * su * su, (v / 3) * lw);
+            add(p[0], p[1], p[2], 32 + su * 24, 98 + su * 44, 46 + su * 18, (p[1] + 1.55) / 3.2, 1.2, 0);
           }
         }
       }
 
-      // 16 Flowers + glowing green/yellow stems
+      // 4. Clean bouquet composition
       const flowers = [
-        { p: [0.00, 0.46, 0.50], d: [0, 0.35, 1], t: "lily", s: 0.72 },
-        { p: [-0.46, 0.32, 0.42], d: [-0.55, 0.32, 0.82], t: "lily", s: 0.65 },
-        { p: [0.48, 0.34, 0.40], d: [0.58, 0.34, 0.80], t: "lily", s: 0.66 },
-        { p: [-0.18, 0.72, 0.16], d: [-0.22, 0.78, 0.55], t: "lily", s: 0.68 },
-        { p: [0.26, 0.68, 0.12], d: [0.30, 0.76, 0.52], t: "lily", s: 0.66 },
-        { p: [-0.70, 0.18, 0.12], d: [-0.85, 0.35, 0.40], t: "lily", s: 0.58 },
-        { p: [0.70, 0.22, 0.10], d: [0.85, 0.35, 0.38], t: "lily", s: 0.58 },
-        { p: [-0.26, 0.14, 0.56], d: [-0.30, 0.20, 0.92], t: "rose", s: 0.70, tone: "peach" },
-        { p: [0.28, 0.16, 0.54], d: [0.32, 0.20, 0.90], t: "rose", s: 0.70, tone: "pink" },
-        { p: [0.00, 0.08, 0.62], d: [0.0, 0.12, 1.0], t: "rose", s: 0.68, tone: "pink" },
-        { p: [-0.54, 0.50, 0.12], d: [-0.72, 0.62, 0.35], t: "rose", s: 0.72, tone: "peach" },
-        { p: [0.54, 0.52, 0.10], d: [0.72, 0.62, 0.35], t: "rose", s: 0.72, tone: "pink" },
-        { p: [0.02, 0.86, -0.18], d: [0.0, 0.92, -0.35], t: "rose", s: 0.74, tone: "peach" },
-        { p: [-0.36, 0.64, -0.32], d: [-0.45, 0.68, -0.58], t: "rose", s: 0.72, tone: "pink" },
-        { p: [0.38, 0.62, -0.34], d: [0.45, 0.68, -0.58], t: "rose", s: 0.72, tone: "peach" },
-        { p: [0.0, 0.40, -0.52], d: [0.0, 0.45, -0.88], t: "rose", s: 0.76, tone: "pink" }
+        { p: [0.00, 0.42, 0.48], d: [0, 0.32, 1.0], t: "lily", s: 0.76 },
+        { p: [-0.52, 0.28, 0.38], d: [-0.62, 0.28, 0.78], t: "lily", s: 0.66 },
+        { p: [0.52, 0.30, 0.36], d: [0.62, 0.30, 0.78], t: "lily", s: 0.66 },
+        { p: [-0.24, 0.76, 0.12], d: [-0.26, 0.80, 0.52], t: "lily", s: 0.64 },
+        { p: [0.28, 0.74, 0.08], d: [0.30, 0.78, 0.52], t: "lily", s: 0.64 },
+
+        { p: [-0.28, 0.10, 0.52], d: [-0.30, 0.18, 0.92], t: "rose", s: 0.70, tone: "peach" },
+        { p: [0.28, 0.12, 0.50], d: [0.32, 0.18, 0.90], t: "rose", s: 0.70, tone: "pink" },
+        { p: [0.00, 0.06, 0.58], d: [0, 0.10, 1.0], t: "rose", s: 0.68, tone: "peach" },
+        { p: [-0.62, 0.54, 0.08], d: [-0.75, 0.58, 0.32], t: "rose", s: 0.72, tone: "pink" },
+        { p: [0.62, 0.54, 0.08], d: [0.75, 0.58, 0.32], t: "rose", s: 0.72, tone: "peach" },
+        { p: [0.00, 0.88, -0.18], d: [0, 0.92, -0.35], t: "rose", s: 0.74, tone: "pink" },
+        { p: [-0.38, 0.62, -0.34], d: [-0.45, 0.68, -0.58], t: "rose", s: 0.72, tone: "peach" },
+        { p: [0.38, 0.62, -0.34], d: [0.45, 0.68, -0.58], t: "rose", s: 0.72, tone: "pink" }
       ];
 
       flowers.forEach((fl, idx) => {
         const c = fl.p;
-        const base = [c[0] * 0.18, -1.30, c[2] * 0.18];
-        const mid = [c[0] * 0.66, (base[1] + c[1]) * 0.5, c[2] * 0.66];
-        for (let i = 0; i <= 18; i++) {
-          const t = i / 18, inv = 1 - t;
-          const sx = inv * inv * base[0] + 2 * inv * t * mid[0] + t * t * c[0];
-          const sy = inv * inv * base[1] + 2 * inv * t * mid[1] + t * t * c[1];
-          const sz = inv * inv * base[2] + 2 * inv * t * mid[2] + t * t * c[2];
-          const ym = ss(0.35, 1, t);
-          add(sx, sy, sz, 72 + ym * 165, 228 + ym * 27, 80 - ym * 30, (sy + 1.6) / 3.5, 0.9);
+        const base = [c[0] * 0.15, -1.26, c[2] * 0.15];
+        const tip = [c[0] * 0.86, c[1] - 0.18, c[2] * 0.82];
+        const mid = [c[0] * 0.52, (base[1] + tip[1]) * 0.5, c[2] * 0.52];
+        for (let i = 0; i <= 26; i++) {
+          const t = i / 26, inv = 1 - t;
+          const sx = inv * inv * base[0] + 2 * inv * t * mid[0] + t * t * tip[0];
+          const sy = inv * inv * base[1] + 2 * inv * t * mid[1] + t * t * tip[1];
+          const sz = inv * inv * base[2] + 2 * inv * t * mid[2] + t * t * tip[2];
+          const ym = ss(0.35, 1.0, t);
+          add(sx, sy, sz, 78 + ym * 155, 224 + ym * 28, 72 - ym * 25, (sy + 1.55) / 3.2, 1.05, 0.5);
         }
 
         const fr = frame(fl.d[0], fl.d[1], fl.d[2]);
         if (mode === "roses" || fl.t === "rose") {
-          const tone = mode === "roses" ? "red" : fl.tone;
-          for (let k = 0; k < 14; k++) {
-            const q = k / 13, ang = k * 2.39996, rad = (0.07 + 0.34 * q) * fl.s;
-            for (let iu = 0; iu < 6; iu++) {
-              const u = iu / 5;
-              for (let iv = -2; iv <= 2; iv++) {
-                const v = iv / 2;
-                const rd = rad * (0.45 + 0.55 * u);
-                const wp = wPos(c, fr, rd * Math.cos(ang + v * 0.65), (0.22 * (1 - q) + 0.1 * u - 0.05 * v * v) * fl.s, rd * Math.sin(ang + v * 0.65));
-                const sh = 0.52 + 0.48 * q * (0.72 + 0.28 * u);
-                if (tone === "red") add(wp[0], wp[1], wp[2], 242 * sh, 34 * sh, 68 * sh, (wp[1] + 1.6) / 3.5 + (rand() - 0.5) * 0.04, q * 0.38);
-                else if (tone === "peach") add(wp[0], wp[1], wp[2], 235 * sh, 174 * sh, 152 * sh, (wp[1] + 1.6) / 3.5 + (rand() - 0.5) * 0.04, q * 0.3);
-                else add(wp[0], wp[1], wp[2], 238 * sh, 128 * sh, 158 * sh, (wp[1] + 1.6) / 3.5 + (rand() - 0.5) * 0.04, q * 0.32);
-              }
-            }
-          }
+          buildRose(c, fr, fl.s, mode === "roses" ? "red" : fl.tone, rand);
         } else {
-          for (let k = 0; k < 6; k++) {
-            const az = idx * 0.7 + (k / 6) * Math.PI * 2 + (k % 2 ? 0.12 : 0);
-            const ca = Math.cos(az), sa = Math.sin(az);
-            for (let iu = 0; iu < 12; iu++) {
-              const u = iu / 11;
-              const width = Math.sin(u * Math.PI) * (0.28 - 0.06 * u);
-              for (let iv = -3; iv <= 3; iv++) {
-                const v = iv / 3;
-                const lx = u * 0.68 * fl.s;
-                const ly = (0.09 * v * v + 0.24 * u * u - 0.14 * u * u * u) * fl.s;
+          buildLily(c, fr, idx * 0.55, fl.s, rand);
+        }
+      });
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function proj(x, y, z, cy, sy, cx, sx) {
+      const x1 = x * cy + z * sy;
+      const z1 = -x * sy + z * cy;
+      const y2 = y * cx - z1 * sx;
+      const z2 = y * sx + z1 * cx;
+      const d = 3.25 - z2;
+      const sc = (Math.min(window.innerWidth, window.innerHeight) * 0.68 * zoom) / d;
+      return { sx: window.innerWidth * 0.5 + x1 * sc, sy: window.innerHeight * 0.50 - y2 * sc, z: z2 };
+    }
+
+    function drawButterfly(t, cy, sy, cx, sx) {
+      const ba = t * Math.PI * 2;
+      const bx = Math.cos(ba) * 0.98, bz = Math.sin(ba) * 0.72, by = 0.52 + Math.sin(ba * 2) * 0.34;
+      const flap = Math.sin(t * Math.PI * 26) * 0.65 + 0.22;
+      const cf = Math.cos(flap), sf = Math.sin(flap);
+      const yb = Math.atan2(-Math.sin(ba), Math.cos(ba));
+      const cY = Math.cos(yb), sY = Math.sin(yb);
+
+      const dots = [];
+      for (const side of [-1, 1]) {
+        for (let r = 0; r <= 14; r++) {
+          for (let c = 0; c <= 16; c++) {
+            const u = r / 14, v = (c / 16) * 2 - 1;
+            const fore = v > 0 ? Math.sin(u * Math.PI * 0.92) * 0.22 + 0.04 * u : Math.sin(u * Math.PI) * 0.14;
+            if (Math.abs(v) * 0.24 > fore) continue;
+            const edge = Math.min(1, Math.abs(v) * 0.24 / (fore || 0.01));
+            const border = edge > 0.76 || u > 0.90;
+            const spot = border && ((r + c) % 4 === 0);
+            const cr = spot ? 240 : border ? 12 : 34;
+            const cg = spot ? 250 : border ? 26 : Math.round(175 * (1 - u * 0.3) + 45);
+            const cb = spot ? 255 : border ? 62 : 255;
+            const wx = side * u * 0.26 * cf;
+            const wy = u * 0.26 * sf;
+            const wz = v * 0.18;
+            const pr = proj(bx + wx * cY + wz * sY, by + wy, bz - wx * sY + wz * cY, cy, sy, cx, sx);
+            dots.push({ ...pr, r: cr, g: cg, b: cb });
+          }
+        }
+      }
+      dots.sort((a, b) => a.z - b.z);
+      const bs = Math.max(2.6, Math.min(5.2, 2.8 * zoom));
+      for (const d of dots) {
+        ctx.fillStyle = `rgb(${d.r},${d.g},${d.b})`;
+        ctx.fillRect(d.sx - bs * 0.5, d.sy - bs * 0.5, bs, bs);
+      }
+    }
+
+    function render(now) {
+      const t = paused ? 1.0 : (((now - startTime) / 1000) % 9.0) / 9.0;
+      const rev = ss(0.03, 0.78, t);
+
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+
+      const ry = yaw + Math.sin(t * Math.PI * 2) * 0.28;
+      const cy = Math.cos(ry), sy = Math.sin(ry);
+      const cx = Math.cos(pitch), sx = Math.sin(pitch);
+
+      const vis = [];
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (p.o <= rev) {
+          const pr = proj(p.x, p.y, p.z, cy, sy, cx, sx);
+          vis.push({ sx: pr.sx, sy: pr.sy, z: pr.z, p });
+        }
+      }
+      vis.sort((a, b) => a.z - b.z);
+
+      const baseDot = Math.max(2.2, Math.min(6.2, Math.min(window.innerWidth, window.innerHeight) / 145 * zoom));
+      for (let i = 0; i < vis.length; i++) {
+        const { sx: x, sy: y, p } = vis[i];
+        const ds = baseDot * p.s;
+        if (p.gl > 0.2) {
+          ctx.fillStyle = `rgba(${p.r},${p.g},${p.b},${(0.18 * p.gl).toFixed(2)})`;
+          ctx.fillRect(x - ds, y - ds, ds * 2, ds * 2);
+        }
+        ctx.fillStyle = `rgb(${p.r},${p.g},${p.b})`;
+        ctx.fillRect(x - ds * 0.5, y - ds * 0.5, ds, ds);
+      }
+
+      drawButterfly(t, cy, sy, cx, sx);
+      requestAnimationFrame(render);
+    }
+
+    let drag = false, lx = 0, ly = 0, pd = null;
+    canvas.addEventListener("pointerdown", (e) => { drag = true; lx = e.clientX; ly = e.clientY; });
+    window.addEventListener("pointerup", () => { drag = false; pd = null; });
+    window.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      yaw += (e.clientX - lx) * 0.008;
+      pitch = Math.max(-1.1, Math.min(1.1, pitch + (e.clientY - ly) * 0.008));
+      lx = e.clientX; ly = e.clientY;
+    });
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      setZoom(zoom * (e.deltaY > 0 ? 0.92 : 1.08));
+    }, { passive: false });
+    canvas.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2) {
+        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        if (pd) setZoom(zoom * (d / pd));
+        pd = d;
+      }
+    }, { passive: true });
+
+    function setZoom(v) {
+      zoom = Math.max(0.6, Math.min(2.4, v));
+      document.getElementById("zRange").value = Math.round(zoom * 100);
+      document.getElementById("zVal").textContent = zoom.toFixed(1) + "×";
+    }
+
+    document.getElementById("replay").onclick = () => { startTime = performance.now(); paused = false; };
+    document.getElementById("pause").onclick = (e) => { paused = !paused; e.target.textContent = paused ? "Play" : "Pause"; };
+    document.getElementById("mode").onclick = (e) => {
+      mode = mode === "lilies" ? "roses" : "lilies";
+      e.target.textContent = mode === "lilies" ? "Lilies & Roses" : "Red Roses";
+      build();
+    };
+    document.getElementById("zRange").oninput = (e) => setZoom(Number(e.target.value) / 100);
+    document.getElementById("zOut").onclick = () => setZoom(zoom - 0.15);
+    document.getElementById("zIn").onclick = () => setZoom(zoom + 0.15);
+    document.getElementById("reset").onclick = () => { yaw = -0.10; pitch = -0.12; setZoom(1.05); };
+
+    window.addEventListener("resize", resize);
+    resize();
+    build();
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
+ + 0.24 * u * u - 0.14 * u * u * u) * fl.s;
                 const lz = v * width * fl.s;
                 const wp = wPos(c, fr, lx * ca + lz * sa, ly, -lx * sa + lz * ca);
                 const th = ss(0, 0.42, u);
