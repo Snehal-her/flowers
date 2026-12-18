@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Diamond Art Bouquet</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      color: #f5e9ee;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: grab;
+    }
+    canvas:active { cursor: grabbing; }
+    .hud {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 14px;
+      background: rgba(16, 14, 18, 0.82);
+      border: 1px solid rgba(255, 220, 232, 0.16);
+      backdrop-filter: blur(8px);
+      max-width: 96vw;
+      font-size: 12px;
+      z-index: 10;
+    }
+    button {
+      background: rgba(255, 255, 255, 0.09);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { background: rgba(255, 255, 255, 0.18); }
+    label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    input[type="range"] { width: 76px; accent-color: #ff7aa8; }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div class="hud">
+    <button id="replayBtn">Replay</button>
+    <button id="pauseBtn">Pause</button>
+    <button id="modeBtn">Mode: Lilies &amp; Roses</button>
+    <label>Tile <input id="tileRange" type="range" min="4" max="14" value="7" /></label>
+    <button id="zoomOutBtn">−</button>
+    <label>Zoom <input id="zoomRange" type="range" min="50" max="250" value="100" /><span id="zoomVal">1.0×</span></label>
+    <button id="zoomInBtn">+</button>
+    <button id="resetBtn">Reset</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+
+    let mode = "lilies"; // "lilies" | "roses"
+    let tileSize = 7;
+    let zoom = 1.0;
+    let yaw = -0.25;
+    let pitch = -0.18;
+    let paused = false;
+    let startTime = performance.now();
+    let points = [];
+
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0; a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function smoothstep(e0, e1, x) {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0 || 1e-6)));
+      return t * t * (3 - 2 * t);
+    }
+
+    function addPoint(x, y, z, r, g, b, order, glow = false) {
+      points.push({ x, y, z, r, g, b, order, glow });
+    }
+
+    function buildScene() {
+      points = [];
+      const rand = mulberry32(mode === "lilies" ? 101 : 202);
+
+      // 1. Ruffled dusty-pink wrapping cone
+      const vSteps = 34, uSteps = 68;
+      for (let iv = 0; iv < vSteps; iv++) {
+        const v = iv / (vSteps - 1);
+        const y = -1.45 + v * 1.28;
+        const rad = 0.16 + v * 0.96;
+        for (let iu = 0; iu < uSteps; iu++) {
+          const th = (iu / uSteps) * Math.PI * 2;
+          const ruffle = 1 + 0.045 * Math.sin(th * 5 + v * 3.2);
+          const x = rad * ruffle * Math.cos(th);
+          const z = rad * ruffle * Math.sin(th);
+          const light = Math.max(0.25, 0.55 * Math.cos(th) + 0.65 * 0.35 + 0.35 * Math.sin(th));
+          const mixH = 0.55 * smoothstep(0.55, 0.95, light);
+          const r = (0.74 * (1 - mixH) + 1.0 * mixH) * 255;
+          const g = (0.55 * (1 - mixH) + 0.88 * mixH) * 255;
+          const b = (0.62 * (1 - mixH) + 0.91 * mixH) * 255;
+          const order = (y + 1.5) / 3.4 + (rand() - 0.5) * 0.04;
+          addPoint(x, y, z, r, g, b, order, false);
+        }
+      }
+
+      // 2. Satin ribbon band & tails
+      for (let iu = 0; iu < 80; iu++) {
+        const th = (iu / 80) * Math.PI * 2;
+        const shade = 0.72 + 0.28 * Math.cos(th - 0.5);
+        for (let k = -2; k <= 2; k++) {
+          addPoint(0.45 * Math.cos(th), -0.96 + k * 0.035, 0.45 * Math.sin(th), 240 * shade, 214 * shade, 224 * shade, 0.16 + rand() * 0.03);
+        }
+      }
+      for (let t = 0; t < 26; t++) {
+        const s = t / 25;
+        addPoint(0.28 + s * 0.26, -0.98 - s * 0.48, 0.24 + Math.sin(s * 4) * 0.08, 245, 222, 230, 0.18 + s * 0.08);
+      }
+
+      // 3. Flower centers & glowing green/yellow stems
+      const centers = [
+        [0.0, 0.48, 0.18],
+        [-0.46, 0.30, 0.12],
+        [0.48, 0.35, 0.05],
+        [-0.24, 0.72, -0.10],
+        [0.32, 0.64, -0.16],
+        [0.0, 0.14, 0.24]
+      ];
+
+      centers.forEach((c, idx) => {
+        // Stem from bottom of cone up to flower head
+        const base = [c[0] * 0.22, -1.25, c[2] * 0.22];
+        const mid = [c[0] * 0.72, (base[1] + c[1]) * 0.5, c[2] * 0.72];
+        const steps = 26;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const inv = 1 - t;
+          const sx = inv * inv * base[0] + 2 * inv * t * mid[0] + t * t * c[0];
+          const sy = inv * inv * base[1] + 2 * inv * t * mid[1] + t * t * c[1];
+          const sz = inv * inv * base[2] + 2 * inv * t * mid[2] + t * t * c[2];
+          const glowT = smoothstep(0.35, 1.0, t);
+          const r = 78 + glowT * 142;
+          const g = 212 + glowT * 40;
+          const b = 82 - glowT * 28;
+          const order = (sy + 1.5) / 3.4;
+          for (let j = 0; j < 2; j++) {
+            addPoint(
+              sx + (rand() - 0.5) * 0.045,
+              sy + (rand() - 0.5) * 0.045,
+              sz + (rand() - 0.5) * 0.045,
+              r, g, b, order, true
+            );
+          }
+        }
+
+        // Flower head
+        if (mode === "roses" || (mode === "lilies" && (idx === 1 || idx === 4))) {
+          buildRose(c, mode === "roses" ? 0.95 : 0.76, rand);
+        } else {
+          buildLily(c, idx * 0.85, 0.86, rand);
+        }
+      });
+    }
+
+    function buildLily(center, yawOffset, scale, rand) {
+      for (let k = 0; k < 6; k++) {
+        const az = yawOffset + (k / 6) * Math.PI * 2 + (k % 2 ? 0.14 : 0);
+        for (let iu = 0; iu < 15; iu++) {
+          const u = iu / 14;
+          const width = Math.sin(u * Math.PI) * (0.26 - 0.07 * u);
+          for (let iv = -4; iv <= 4; iv++) {
+            const v = iv / 4;
+            const lx = u * 0.72 * scale;
+            const ly = (0.08 * v * v + 0.22 * Math.pow(u, 2.2)) * scale;
+            const lz = v * width * scale;
+            const px = center[0] + lx * Math.cos(az) + lz * Math.sin(az);
+            const pz = center[2] - lx * Math.sin(az) + lz * Math.cos(az);
+            const py = center[1] + ly;
+            const throat = smoothstep(0, 0.45, u);
+            const rib = Math.exp(-v * v * 8);
+            const speck = rand() > 0.86 && u > 0.2 && u < 0.75 ? -55 : 0;
+            const r = Math.min(255, Math.max(0, (245 * (1 - throat) + 228 * throat) * (1 - 0.2 * rib) + 50 * rib + speck));
+            const g = Math.min(255, Math.max(0, (194 * (1 - throat) + 74 * throat) * (1 - 0.2 * rib) + 55 * rib + speck * 0.5));
+            const b = Math.min(255, Math.max(0, (210 * (1 - throat) + 130 * throat) * (1 - 0.2 * rib) + 55 * rib));
+            const order = (py + 1.5) / 3.4 + (rand() - 0.5) * 0.05;
+            addPoint(px, py, pz, r, g, b, order, false);
+          }
+        }
+      }
+      // Stamens
+      for (let k = 0; k < 6; k++) {
+        const az = (k / 6) * Math.PI * 2 + 0.3;
+        for (let t = 0; t <= 6; t++) {
+          const s = t / 6;
+          const px = center[0] + Math.cos(az) * 0.24 * s;
+          const py = center[1] + 0.14 + 0.22 * s;
+          const pz = center[2] + Math.sin(az) * 0.24 * s;
+          const tip = s > 0.82;
+          addPoint(px, py, pz, tip ? 185 : 205, tip ? 92 : 216, tip ? 32 : 115, (py + 1.5) / 3.4);
+        }
+      }
+    }
+
+    function buildRose(center, scale, rand) {
+      const petals = 16;
+      for (let k = 0; k < petals; k++) {
+        const q = k / (petals - 1);
+        const angle = k * 2.39996;
+        const rad = (0.08 + 0.35 * q) * scale;
+        for (let iu = 0; iu < 9; iu++) {
+          const u = iu / 8;
+          for (let iv = -3; iv <= 3; iv++) {
+            const v = iv / 3;
+            const rDist = rad * (0.5 + 0.5 * u);
+            const px = center[0] + rDist * Math.cos(angle + v * 0.65);
+            const pz = center[2] + rDist * Math.sin(angle + v * 0.65);
+            const py = center[1] + (0.28 * (1 - q) + 0.12 * u - 0.06 * v * v) * scale;
+            const shade = 0.55 + 0.45 * q * (0.7 + 0.3 * u);
+            addPoint(px, py, pz, 215 * shade, 32 * shade, 56 * shade, (py + 1.5) / 3.4 + (rand() - 0.5) * 0.04);
+          }
+        }
+      }
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function project(x, y, z, cy, sy, cx, sx) {
+      const x1 = x * cy + z * sy;
+      const z1 = -x * sy + z * cy;
+      const y2 = y * cx - z1 * sx;
+      const z2 = y * sx + z1 * cx;
+      const depth = 3.2 - z2;
+      const scale = (Math.min(window.innerWidth, window.innerHeight) * 0.68 * zoom) / depth;
+      return {
+        sx: window.innerWidth * 0.5 + x1 * scale,
+        sy: window.innerHeight * 0.52 - y2 * scale,
+        z: z2
+      };
+    }
+
+    function render(now) {
+      const elapsed = (now - startTime) / 1000;
+      const cycle = 8.0;
+      const t = paused ? 1.0 : ((elapsed % cycle) / cycle);
+      const reveal = smoothstep(0.04, 0.82, t);
+
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+
+      const rotY = yaw + Math.sin(t * Math.PI * 2) * 0.35;
+      const cy = Math.cos(rotY), sy = Math.sin(rotY);
+      const cx = Math.cos(pitch), sx = Math.sin(pitch);
+
+      const visible = [];
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        if (p.order <= reveal) {
+          const pr = project(p.x, p.y, p.z, cy, sy, cx, sx);
+          visible.push({ ...pr, p });
+        }
+      }
+      visible.sort((a, b) => a.z - b.z);
+
+      const s = tileSize;
+      for (let i = 0; i < visible.length; i++) {
+        const { sx: x, sy: y, p } = visible[i];
+        const gx = Math.round(x / s) * s;
+        const gy = Math.round(y / s) * s;
+        if (p.glow) {
+          ctx.fillStyle = `rgba(${p.r | 0},${p.g | 0},${p.b | 0},0.28)`;
+          ctx.fillRect(gx - s * 0.6, gy - s * 0.6, s * 2.2, s * 2.2);
+        }
+        ctx.fillStyle = `rgb(${p.r | 0},${p.g | 0},${p.b | 0})`;
+        ctx.fillRect(gx, gy, s - 1, s - 1);
+        // Diamond specular dot
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        ctx.fillRect(gx + s * 0.3, gy + s * 0.3, Math.max(1, s * 0.25), Math.max(1, s * 0.25));
+      }
+
+      // Orbiting blue butterfly
+      const bAngle = t * Math.PI * 2;
+      const bx = Math.cos(bAngle) * 0.92;
+      const bz = Math.sin(bAngle) * 0.72;
+      const by = 0.45 + Math.sin(bAngle * 2) * 0.36;
+      const bPr = project(bx, by, bz, cy, sy, cx, sx);
+      const flap = Math.abs(Math.sin(t * Math.PI * 28));
+      const wing = Math.max(4, (10 + flap * 10) * zoom);
+      ctx.fillStyle = "#2b8cff";
+      ctx.fillRect(bPr.sx - wing, bPr.sy - 5 * zoom, wing - 2, 10 * zoom);
+      ctx.fillRect(bPr.sx + 2, bPr.sy - 5 * zoom, wing - 2, 10 * zoom);
+      ctx.fillStyle = "#10182b";
+      ctx.fillRect(bPr.sx - 2, bPr.sy - 7 * zoom, 4, 14 * zoom);
+
+      requestAnimationFrame(render);
+    }
+
+    // Drag to orbit & wheel/pinch to zoom
+    let dragging = false, lx = 0, ly = 0, pinchDist = null;
+    canvas.addEventListener("pointerdown", (e) => { dragging = true; lx = e.clientX; ly = e.clientY; });
+    window.addEventListener("pointerup", () => { dragging = false; pinchDist = null; });
+    window.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      yaw += (e.clientX - lx) * 0.008;
+      pitch = Math.max(-1.1, Math.min(1.1, pitch + (e.clientY - ly) * 0.008));
+      lx = e.clientX; ly = e.clientY;
+    });
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      setZoom(zoom * (e.deltaY > 0 ? 0.92 : 1.08));
+    }, { passive: false });
+    canvas.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const d = Math.hypot(dx, dy);
+        if (pinchDist) setZoom(zoom * (d / pinchDist));
+        pinchDist = d;
+      }
+    }, { passive: true });
+
+    function setZoom(val) {
+      zoom = Math.max(0.5, Math.min(2.5, val));
+      document.getElementById("zoomRange").value = Math.round(zoom * 100);
+      document.getElementById("zoomVal").textContent = zoom.toFixed(1) + "×";
+    }
+
+    document.getElementById("replayBtn").onclick = () => { startTime = performance.now(); paused = false; };
+    document.getElementById("pauseBtn").onclick = (e) => { paused = !paused; e.target.textContent = paused ? "Play" : "Pause"; };
+    document.getElementById("modeBtn").onclick = (e) => {
+      mode = mode === "lilies" ? "roses" : "lilies";
+      e.target.textContent = mode === "lilies" ? "Mode: Lilies & Roses" : "Mode: Red Roses";
+      buildScene();
+    };
+    document.getElementById("tileRange").oninput = (e) => { tileSize = Number(e.target.value); };
+    document.getElementById("zoomRange").oninput = (e) => setZoom(Number(e.target.value) / 100);
+    document.getElementById("zoomOutBtn").onclick = () => setZoom(zoom - 0.15);
+    document.getElementById("zoomInBtn").onclick = () => setZoom(zoom + 0.15);
+    document.getElementById("resetBtn").onclick = () => { yaw = -0.25; pitch = -0.18; setZoom(1.0); };
+
+    window.addEventListener("resize", resize);
+    resize();
+    buildScene();
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
